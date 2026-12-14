@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 models = ["torchvision>=0.17"]
+download = ["requests>=2.31"]
 dev = ["pytest>=8.0", "ruff>=0.5"]
 
 [tool.setuptools.packages.find]
