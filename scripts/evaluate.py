@@ -12,4 +12,6 @@ args = parser.parse_args()
 results = run_evaluation(args.manifest, args.checkpoint, threshold=args.threshold)
 Path(args.output).parent.mkdir(parents=True, exist_ok=True)
 results.to_csv(args.output, index=False)
-print(results.groupby("size_group")[["dice", "iou"]].mean())
+print(results.groupby(["dataset", "size_group"])[
+    ["dice", "iou", "brier", "pixel_ece", "mean_pixel_entropy_bits"]
+].mean())
