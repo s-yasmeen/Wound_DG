@@ -1,13 +1,17 @@
 """Training and evaluation routines."""
 from pathlib import Path
+import warnings
 
 import numpy as np
+import pandas as pd
 import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
 from wounddg.data import WoundManifestDataset
-from wounddg.metrics import dice_score, iou_score
+from wounddg.metrics import (
+    binary_entropy, brier_score, dice_score, expected_calibration_error, iou_score,
+)
 from wounddg.models import build_model
 
 
@@ -27,10 +31,35 @@ def dice_loss(logits, targets, epsilon=1e-6):
     return (1 - (2 * intersection + epsilon) / (denominator + epsilon)).mean()
 
 
+def _check_train_validation_groups(train_manifest, val_manifest):
+    train, val = pd.read_csv(train_manifest), pd.read_csv(val_manifest)
+    checked = []
+    for column in ("patient_id", "episode_id"):
+        if column not in train.columns or column not in val.columns:
+            continue
+        train_ids = set(train[column].dropna().astype(str)) - {"", "nan", "None"}
+        val_ids = set(val[column].dropna().astype(str)) - {"", "nan", "None"}
+        if train_ids and val_ids:
+            overlap = train_ids.intersection(val_ids)
+            if overlap:
+                raise ValueError(
+                    f"Data leakage: {len(overlap)} {column} value(s) occur in train and validation"
+                )
+            checked.append(column)
+    if not checked:
+        warnings.warn(
+            "Patient/episode disjointness could not be verified: valid group IDs are absent. "
+            "Do not describe this split as patient-independent.",
+            RuntimeWarning,
+        )
+    return checked
+
+
 def run_training(train_manifest, val_manifest, output_dir="outputs", model_name="unet",
                  image_size=512, batch_size=4, epochs=50, learning_rate=1e-4,
                  seed=42, num_workers=0, device=None):
     set_seed(seed)
+    checked_groups = _check_train_validation_groups(train_manifest, val_manifest)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     train_data = WoundManifestDataset(train_manifest, image_size, augment=True)
     val_data = WoundManifestDataset(val_manifest, image_size, augment=False)
@@ -70,15 +99,21 @@ def run_training(train_manifest, val_manifest, output_dir="outputs", model_name=
                     val_dice.append(dice_score(pred, target))
                     val_iou.append(iou_score(pred, target))
         mean_dice = float(np.mean(val_dice)) if val_dice else 0.0
-        row = {"epoch": epoch, "train_loss": float(np.mean(train_losses)),
-               "val_dice": mean_dice, "val_iou": float(np.mean(val_iou)) if val_iou else 0.0}
+        row = {
+            "epoch": epoch,
+            "train_loss": float(np.mean(train_losses)) if train_losses else float("nan"),
+            "val_dice": mean_dice,
+            "val_iou": float(np.mean(val_iou)) if val_iou else 0.0,
+        }
         history.append(row)
         print(row)
         if mean_dice > best_dice:
             best_dice = mean_dice
-            torch.save({"model_state_dict": model.state_dict(), "model": model_name,
-                        "image_size": image_size, "epoch": epoch, "val_dice": best_dice,
-                        "seed": seed}, output / "best_model.pt")
+            torch.save({
+                "model_state_dict": model.state_dict(), "model": model_name,
+                "image_size": image_size, "epoch": epoch, "val_dice": best_dice,
+                "seed": seed, "verified_group_columns": checked_groups,
+            }, output / "best_model.pt")
 
     import json
     (output / "history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
@@ -91,6 +126,7 @@ def run_evaluation(manifest, checkpoint, model_name=None, image_size=None,
     saved = torch.load(checkpoint, map_location=device, weights_only=False)
     model_name = model_name or saved["model"]
     image_size = image_size or saved["image_size"]
+    manifest_frame = pd.read_csv(manifest)
     dataset = WoundManifestDataset(manifest, image_size, augment=False)
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     model = build_model(model_name).to(device)
@@ -103,20 +139,26 @@ def run_evaluation(manifest, checkpoint, model_name=None, image_size=None,
             probabilities = torch.sigmoid(model(images.to(device))).cpu().numpy()
             targets = masks.numpy()
             for offset, (prob, target) in enumerate(zip(probabilities, targets)):
-                pred = prob >= threshold
+                sample_index = batch_index * batch_size + offset
                 truth = target >= 0.5
                 lesion_pixels = int(truth.sum())
-                size_group = "empty" if lesion_pixels == 0 else (
-                    "small" if lesion_pixels < 1024 else "large"
+                lesion_fraction = float(truth.mean())
+                size_group = (
+                    "empty" if lesion_pixels == 0 else
+                    "small" if lesion_fraction < 0.005 else
+                    "large" if lesion_fraction >= 0.05 else "medium"
                 )
+                row = manifest_frame.iloc[sample_index]
                 records.append({
-                    "sample_index": batch_index * batch_size + offset,
+                    "sample_index": sample_index,
+                    "dataset": str(row.get("dataset", "unspecified")),
                     "dice": dice_score(prob, target, threshold),
                     "iou": iou_score(prob, target, threshold),
+                    "brier": brier_score(prob, target),
+                    "pixel_ece": expected_calibration_error(prob, target),
+                    "mean_pixel_entropy_bits": binary_entropy(prob),
                     "ground_truth_pixels": lesion_pixels,
+                    "ground_truth_fraction": lesion_fraction,
                     "size_group": size_group,
-                    "mean_probability": float(prob.mean()),
                 })
-    import pandas as pd
-    result = pd.DataFrame(records)
-    return result
+    return pd.DataFrame(records)
