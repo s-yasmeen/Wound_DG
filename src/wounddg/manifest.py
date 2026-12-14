@@ -53,20 +53,31 @@ def assert_group_disjoint(
     group_columns: Iterable[str] = GROUP_COLUMNS,
     split_column: str = "split",
 ) -> None:
-    """Raise if any patient/episode group occurs in more than one split."""
+    """Raise on missing group metadata or if a group crosses data splits."""
     columns = list(group_columns)
     absent = set(columns) - set(frame.columns)
     if absent:
         raise ValueError(f"Cannot verify group leakage; missing columns: {sorted(absent)}")
     if split_column not in frame.columns:
         raise ValueError(f"Missing split column: {split_column}")
+    verified = 0
     for column in columns:
-        grouped = frame.dropna(subset=[column]).groupby(column)[split_column].nunique()
+        values = frame[column].dropna().astype(str).str.strip()
+        values = values[~values.isin(["", "nan", "None"])]
+        if values.empty:
+            continue
+        verified += 1
+        subset = frame.loc[values.index, [column, split_column]].copy()
+        grouped = subset.groupby(column)[split_column].nunique()
         leaked = grouped[grouped > 1]
         if not leaked.empty:
             raise ValueError(
                 f"Leakage detected: {len(leaked)} {column} value(s) occur across splits"
             )
+    if verified == 0:
+        raise ValueError(
+            "Cannot verify group leakage: no valid patient_id or episode_id values are present"
+        )
 
 
 def build_paired_manifest(
