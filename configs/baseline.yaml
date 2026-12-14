@@ -1,0 +1,30 @@
+project:
+  name: wounddg
+  task: binary_wound_segmentation
+  research_only: true
+
+reproducibility:
+  seed: 42
+  deterministic: true
+
+splits:
+  strategy: patient_or_episode_grouped
+  reject_group_overlap: true
+
+metrics:
+  - dice
+  - iou
+  - lesion_size_stratified_recall
+  - hd95
+
+training:
+  image_size: 512
+  batch_size: 8
+  epochs: 100
+  learning_rate: 0.0001
+  model: unet_resnet34
+
+privacy:
+  federated_learning_enabled: false
+  release_patient_level_embeddings: false
+  note: "Privacy evaluation is a later, separately governed research stage."
