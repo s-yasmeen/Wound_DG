@@ -15,6 +15,25 @@ WoundDG stores code and dataset metadata only. Do not commit raw images, masks, 
 
 See `dataset_registry.csv` for URLs, access state and acquisition decisions. This register is a research planning record, not proof that data have been downloaded or permissions have been granted.
 
+## Download and prepare the first dataset
+
+The first acquisition target is **Lower Limb and Feet v3** (Mendeley Data DOI: `10.17632/hsj38fwnvr.3`, CC BY 4.0). Its public record reports 2,686 wound images and 2,686 corresponding masks. Verified patient identifiers for the wound cohort are not established, so a patient-independent split cannot be assumed.
+
+Install the downloader dependency and run:
+
+```bash
+python -m pip install -e ".[download]"
+python scripts/download_lower_limb.py
+```
+
+If the Mendeley API requires an access token, set `MENDELEY_ACCESS_TOKEN` in the environment and rerun. Alternatively, download the ZIP manually from the official Mendeley record and pass its path:
+
+```bash
+python scripts/download_lower_limb.py --archive "/path/to/Wound Image Dataset.zip"
+```
+
+The script verifies the archive checksum when supplied by Mendeley, extracts safely, checks exact image-mask filename pairing, writes a local CSV manifest and records the archive hash in `data/raw/lower_limb_feet_v3/acquisition_log.json`. The archive, extracted images, masks, manifest and acquisition log are local research data and are excluded from Git. The generated manifest is marked `unspecified`; do not train until the split design and patient-identity limitations are documented.
+
 ## Implemented adapters
 
 ### Lower Limb and Feet v3
