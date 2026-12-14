@@ -49,7 +49,9 @@ class UNet(nn.Module):
         for up, decoder, skip in zip(self.upconvs, self.decoders, reversed(skips)):
             x = up(x)
             if x.shape[-2:] != skip.shape[-2:]:
-                x = nn.functional.interpolate(x, size=skip.shape[-2:], mode="bilinear", align_corners=False)
+                x = nn.functional.interpolate(
+                    x, size=skip.shape[-2:], mode="bilinear", align_corners=False
+                )
             x = decoder(torch.cat([skip, x], dim=1))
         return self.head(x)
 
@@ -61,12 +63,11 @@ def build_model(name="unet"):
     if name in {"deeplabv3", "deeplabv3_resnet50"}:
         try:
             from torchvision.models.segmentation import deeplabv3_resnet50
-            from torchvision.models import ResNet50_Weights
         except Exception as exc:
-            raise RuntimeError("DeepLabV3 requires a compatible torchvision installation") from exc
-        model = deeplabv3_resnet50(
-            weights=None, weights_backbone=None, num_classes=1
-        )
+            raise RuntimeError(
+                "DeepLabV3 requires a compatible torchvision installation"
+            ) from exc
+        model = deeplabv3_resnet50(weights=None, weights_backbone=None, num_classes=1)
         return _DeepLabLogits(model)
     raise ValueError(f"Unknown model '{name}'. Choose 'unet' or 'deeplabv3'.")
 
