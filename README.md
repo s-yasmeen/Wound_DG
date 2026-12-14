@@ -12,6 +12,17 @@ python -m pip install -e ".[dev]"
 pytest -q
 ```
 
+## Acquire and prepare the first real dataset
+
+Install the downloader dependency and run:
+
+```bash
+python -m pip install -e ".[download]"
+python scripts/download_lower_limb.py
+```
+
+This retrieves Lower Limb and Feet v3 from its official Mendeley record, verifies the archive checksum when available, extracts the dataset, checks image-mask pairing and writes a local manifest. If the API requires authentication, set `MENDELEY_ACCESS_TOKEN`; manual ZIP acquisition is also supported with `--archive /path/to/file.zip`. Raw data and manifests remain local and are not committed to Git. See `data/README.md` for governance and split restrictions.
+
 ## Prepare dataset manifests
 Use the dataset-specific adapters documented in `data/README.md`:
 
